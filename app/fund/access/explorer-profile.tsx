@@ -4,6 +4,8 @@ const presetLabels = {"violet":"Violet aurora","teal":"Glacier cave","amber":"Su
 const colors = { violet: "#482875", teal: "#06565b", amber: "#714610", blue: "#1f457e", rose: "#782d54", green: "#2a5636" };
 const number = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
 const dollars = new Intl.NumberFormat("en", { style: "currency", currency: "USD" });
+const signedDollars = new Intl.NumberFormat("en", { style: "currency", currency: "USD", signDisplay: "exceptZero" });
+const signedPercent = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 2, signDisplay: "exceptZero" });
 
 type Profile = { displayName: string; avatar: string; usddd: number; bonusCredits?: number; extractions: number; rewardsUsd: number; unpriced: number };
 type Position = { status: string; funded_usdt: string | number | null; usddd_allocated?: string | number | null; usddd_accrued_display?: string | number | null };
@@ -79,6 +81,15 @@ function rememberValue(username: string, value: number): ValuePoint[] {
   }
 }
 
+function dailyValueChange(history: ValuePoint[], now: number) {
+  const dayStart = Math.floor(now / 86400000) * 86400000;
+  const today = history.filter(point => point.time >= dayStart && point.time <= now);
+  if (today.length < 2) return null;
+  const baseline = today[0].value;
+  const difference = Math.round((today[today.length - 1].value - baseline) * 100) / 100;
+  return { difference, percent: baseline === 0 ? null : difference / Math.abs(baseline) };
+}
+
 function NetValueChart({ history }: { history: ValuePoint[] }) {
   if (!history.length) return null;
   const first = history[0];
@@ -151,6 +162,8 @@ export default function ExplorerProfile({ username, badge, positions, busy, sign
     return sum + (allocated > 0 ? allocated : amount(position.funded_usdt)) + amount(position.usddd_accrued_display);
   }, 0);
   const netValue = profile ? profile.usddd + profile.rewardsUsd + fundValue : null;
+  const change = netValue === null || !Number.isFinite(netValue) || history.at(-1)?.value !== Math.round(netValue * 100) / 100
+    ? null : dailyValueChange(history, Date.now());
   useEffect(() => {
     if (netValue !== null && Number.isFinite(netValue)) setHistory(rememberValue(username, netValue));
   }, [username, netValue]);
@@ -188,7 +201,13 @@ export default function ExplorerProfile({ username, badge, positions, busy, sign
     </section>}
     <section className={card + " grid gap-2"} aria-label="Estimated net value">
       <h2 className="text-xs font-semibold text-cyan-100">Estimated net value</h2>
-      <p className="text-lg font-semibold">{netValue === null ? "—" : dollars.format(netValue)}</p>
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums">
+        <p className="text-lg font-semibold">{netValue === null ? "—" : dollars.format(netValue)}</p>
+        {change && <p className={change.difference > 0 ? "text-emerald-300" : change.difference < 0 ? "text-rose-300" : "text-slate-300"}>
+          <span className="font-semibold">{signedDollars.format(change.difference)}{change.percent !== null && " (" + signedPercent.format(change.percent) + ")"}</span>
+          <span className="ml-1 text-slate-300">today (UTC)</span>
+        </p>}
+      </div>
       <NetValueChart history={history} />
       {!!profile?.unpriced && <p className="text-xs text-amber-200">Rewards without a current price are excluded.</p>}
     </section>
