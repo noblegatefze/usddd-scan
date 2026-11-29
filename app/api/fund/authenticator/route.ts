@@ -100,7 +100,8 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object") return json({ error: "Invalid request." }, 400);
   const requestOrigin = req.headers.get("origin");
-  if (body.action === "redeem_play_ticket" ? requestOrigin !== null : requestOrigin !== origin) {
+  const authorizingGift = body.action === "authorize_testnet_gift";
+  if (body.action === "redeem_play_ticket" || authorizingGift ? requestOrigin !== null : requestOrigin !== origin) {
     return json({ error: "Open an official DIGDUG.DO enrollment form." }, 403);
   }
   const deny = () => json({ error: "Those details could not be verified." }, 401);
@@ -172,6 +173,48 @@ export async function POST(req: NextRequest) {
         } catch { /* Historical records are optional during sign-in. */ }
       }
       return json({ id, username, startingCredit, legacyFirstDigAt, expiresAt: session.expires_at });
+    }
+
+    if (authorizingGift) {
+      if (!explorerEnabled || typeof body.username !== "string" || !body.username ||
+          body.username.length > 100 || typeof body.recipient !== "string" || !body.recipient ||
+          body.recipient.length > 100 || typeof body.code !== "string" || !/^\d{6}$/.test(body.code)) return deny();
+
+      async function findPassport(username: string) {
+        const { data: legacy, error } = await db.from("dd_terminal_users").select("id,username")
+          .eq("username", username).maybeSingle();
+        if (error) throw error;
+        if (legacy) return legacy;
+        const { data: explorer, error: explorerError } = await db.from("flatverse_usernames").select("account_id,display_name")
+          .eq("source", "explorer").eq("username_key", username.toLowerCase()).maybeSingle();
+        if (explorerError) throw explorerError;
+        return explorer ? { id: explorer.account_id, username: explorer.display_name } : null;
+      }
+      if (!await allow("account:" + body.username.toLowerCase(), 8)) return limited();
+      const sender = await findPassport(body.username);
+      if (!sender) return deny();
+      const { data: credential, error: credentialError } = await db.from("fund_authenticator_credentials")
+        .select("encrypted_secret").eq("terminal_user_id", sender.id).maybeSingle();
+      if (credentialError) throw credentialError;
+      if (!credential) return deny();
+      const step = acceptedStep(open(credential.encrypted_secret, key, sender.id), body.code);
+      if (step === null) return deny();
+
+      const recipient = await findPassport(body.recipient);
+      if (!recipient) return json({ error: "Passport recipient not found." }, 404);
+      if (sender.id === recipient.id) return json({ error: "Choose another explorer." }, 400);
+      const { data: enrolled, error: enrollmentError } = await db.from("fund_authenticator_credentials")
+        .select("terminal_user_id").eq("terminal_user_id", recipient.id).maybeSingle();
+      if (enrollmentError) throw enrollmentError;
+      if (!enrolled) return json({ error: "Passport recipient not found." }, 404);
+
+      // Use the same atomic one-use check as Passport sign-in, with no usable session token issued.
+      const { data: consumed, error: consumeError } = await db.rpc("fund_consume_authenticator_code", {
+        p_user: sender.id, p_expected_secret: credential.encrypted_secret, p_step: step, p_token_hash: hash(token()),
+      });
+      if (consumeError) throw consumeError;
+      if (!consumed) return deny();
+      return json({ sender: hash(sender.id), recipient: hash(recipient.id), username: recipient.username });
     }
 
     const client = req.headers.get("x-vercel-forwarded-for")?.split(",")[0].trim() || "unknown";
