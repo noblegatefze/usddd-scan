@@ -1,4 +1,58 @@
 (() => {
+  if (window.top !== window.self || document.querySelector(".dd-social-links")) return;
+  const host = location.hostname.replace(/^www\./, "");
+  const placement = document.querySelector("[data-digdug-social]");
+  const publicHosts = ["digdug.do", "usddd.digdug.do", "feed.digdug.do", "fund.digdug.do", "old.digdug.do"];
+  if (!placement && (!publicHosts.includes(host) || location.pathname !== "/")) return;
+
+  const channels = [
+    ["Telegram", "https://t.me/digdugdo", "M21.94 4.47 18.72 19.7c-.24 1.08-.88 1.34-1.78.83l-4.9-3.61-2.36 2.27c-.26.26-.48.48-.98.48l.35-5 9.1-8.22c.4-.35-.08-.55-.62-.2L6.28 13.32l-4.85-1.51c-1.06-.33-1.08-1.06.23-1.57L20.62 2.94c.88-.33 1.65.2 1.32 1.53z"],
+    ["X", "https://x.com/digdug_do", "M18.9 2H22l-6.8 7.8 8 11.2h-6.3l-4.9-6.4L6.4 21H3.2l7.3-8.3L2.8 2h6.5l4.4 5.9L18.9 2zm-1.1 17h1.7L8.3 3.9H6.5L17.8 19z"],
+  ];
+
+  const style = document.createElement("style");
+  style.textContent = `
+    .dd-social-links{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 8px;box-sizing:border-box;max-width:100%;padding:6px 8px;color:#d4f5ff;font:600 12px/1.3 system-ui,sans-serif}
+    .dd-social-links:not([data-placed]){margin:12px auto max(8px,env(safe-area-inset-bottom))}
+    .dd-social-links a{display:grid;place-items:center;box-sizing:border-box;flex:none;min-width:44px;min-height:44px;border:1px solid #315a72;border-radius:9px;background:#0b2237;color:#d4f5ff;text-decoration:none}
+    .dd-social-links a:is(:hover,:focus-visible){border-color:#8ceaff;color:#fff}
+    .dd-social-links a:focus-visible{outline:2px solid #ffd267;outline-offset:2px}
+    .dd-social-links svg{width:18px;height:18px;fill:currentColor}
+    #gameSocial .dd-social-links{justify-content:flex-end;padding:0 2px}
+    #gameSocial .dd-social-links a{min-height:34px}
+    @media(pointer:coarse){#gameSocial .dd-social-links a{min-height:44px}}
+  `;
+  document.head.append(style);
+  const nav = document.createElement("nav");
+  nav.className = "dd-social-links";
+  nav.setAttribute("aria-label", "Official DIGDUG.DO social links");
+  for (const [name, href, shape] of channels) {
+    const link = document.createElement("a");
+    link.href = href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.title = "DIGDUG.DO on " + name;
+    link.setAttribute("aria-label", link.title + " (opens in a new tab)");
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", shape);
+    icon.append(path);
+    link.append(icon);
+    nav.append(link);
+  }
+  const footer = placement || document.querySelector("footer.site-footer,footer.ob-footer");
+  if (footer) {
+    nav.dataset.placed = "";
+    footer.append(nav);
+    footer.hidden = false;
+  } else {
+    document.body.append(nav);
+  }
+})();
+
+(() => {
   const accountOrigin = "https://usddd.digdug.do";
   const mount = document.querySelector("[data-explorer-account]");
   if (!mount || document.querySelector(".dd-account-dialog")) return;
